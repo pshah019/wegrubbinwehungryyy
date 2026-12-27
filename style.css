@@ -75,3 +75,9 @@ footer{padding-top:0}
 #disclaimer{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.6fr);gap:14px 40px;border-top:1px solid var(--rule);padding:32px 0 36px;color:#4a4a50;outline:0;scroll-margin-top:70px}
 #disclaimer h2{font-size:1.5rem;color:#000;letter-spacing:-.025em}#disclaimer div{display:grid;gap:12px;max-width:78ch}#disclaimer strong{color:#000;font-weight:650}
 @media(max-width:699px){#disclaimer{grid-template-columns:minmax(0,1fr)}.short{line-height:1.35;padding-top:0}}
+.feature .pic{position:relative}.pic small{position:absolute;left:14px;bottom:12px;color:#000;font-size:.85rem;font-weight:550}
+.sec{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,3fr);gap:14px 40px;border-top:1px solid var(--rule);padding:22px 0 34px}
+.sec h2{font-size:1.5rem;letter-spacing:-.025em;line-height:1.1}.sec .none{color:var(--mute)}
+.sec .grid{margin:0;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:26px 18px}.sec .card .pic{aspect-ratio:1;margin-bottom:10px}.sec .card .blank{font-size:1.4rem}
+.sec .list li{padding:10px 0;min-height:0}.sec .list li:first-child{border:0;padding-top:0}.sec .list h3{font-size:1.15rem}.sec .list .btn{min-height:38px;padding:0 16px;font-size:.92rem}
+@media(max-width:699px){.sec{grid-template-columns:minmax(0,1fr);padding:18px 0 26px}.sec .grid{grid-template-columns:repeat(2,minmax(0,1fr))}.sec>div:first-child{display:flex;justify-content:space-between;align-items:baseline}}
