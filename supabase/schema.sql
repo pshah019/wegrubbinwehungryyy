@@ -36,6 +36,7 @@ create table public.posts (
   ingredients text check (char_length(ingredients) <= 5000),
   steps text check (char_length(steps) <= 10000),
   link text check (link ~* '^https?://' and char_length(link) <= 600),
+  stores text check (char_length(stores) <= 400),
   media text[] not null default '{}' check (cardinality(media) <= 10),
   created_at timestamptz not null default now()
 );
@@ -135,7 +136,7 @@ create policy "delete own files" on storage.objects for delete to authenticated
   using (bucket_id = 'media' and ((storage.foldername(name))[1] = (select auth.uid())::text or (select public.my_role()) = 'owner'));
 
 -- First pick
-insert into public.posts (author_id, media, kind, status, title, place, diet, body, link) values
+insert into public.posts (author_id, media, kind, status, title, place, diet, body, link, stores) values
 (null, '{nuggets.webp}', 'snack', 'tried', 'MorningStar Farms Buffalo Chik''n Nuggets', 'MorningStar Farms', 'vegan', 'Good protein, and a helpful serving of it for a vegetarian. Eat them with salads, hot sauces, dressings, or by themselves.
 
-About 14 g of protein per 5 nuggets. Contains wheat and soy.', 'https://www.instacart.com/products/16290822-morning-star-farms-meatless-chicken-wings-plant-based-protein-vegan-meat-buffalo-10-5-oz');
+About 14 g of protein per 5 nuggets. Contains wheat and soy.', 'https://www.instacart.com/products/16290822-morning-star-farms-meatless-chicken-wings-plant-based-protein-vegan-meat-buffalo-10-5-oz', 'Target, Kroger, Publix, Stop & Shop, H-E-B, Wegmans, ShopRite, Food Lion, Ralphs');
