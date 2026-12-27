@@ -31,6 +31,8 @@ create table public.posts (
   verdict text check (verdict in ('worth','fair','deal','skip')),
   diet text check (diet in ('vegetarian','vegan','ask')),
   healthy boolean not null default false,
+  recommend boolean not null default false,
+  rec_by text check (char_length(rec_by) <= 60),
   body text check (char_length(body) <= 5000),
   order_tip text check (char_length(order_tip) <= 600),
   ingredients text check (char_length(ingredients) <= 5000),
