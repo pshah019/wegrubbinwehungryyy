@@ -9,6 +9,7 @@ window.WG_POSTS = [
   ],
   "kind": "snack",
   "status": "tried",
+  "stores": "Target, Kroger, Publix, Stop & Shop, H-E-B, Wegmans, ShopRite, Food Lion, Ralphs",
   "title": "MorningStar Farms Buffalo Chik'n Nuggets",
   "place": "MorningStar Farms",
   "diet": "vegan",

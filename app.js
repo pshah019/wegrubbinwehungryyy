@@ -76,8 +76,9 @@ const pic = p => p.media?.length ? mediaTag(p.media[0], false, p.title) : `<span
 const by = p => byOwner(p) ? '' : person(p.author_id)?.name || 'Crew';
 const facts = p => { const r = [['Price', p.price], ['Worth it?', VERDICT[p.verdict]], [p.kind === 'restaurant' ? 'Where' : 'Brand', p.place], ['Cuisine', p.cuisine], ['Diet', [DIET[p.diet], p.healthy && 'Healthy'].filter(Boolean).join(', ')], ['From', by(p)]].filter(x => x[1]);
   return r.length ? `<dl>${r.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''; };
+const stores = p => p.stores ? `<details class="stores"><summary class="btn">Where to buy</summary><ul>${p.stores.split(/[,\n]/).map(x => x.trim()).filter(Boolean).map(x => `<li>${esc(x)}</li>`).join('')}</ul><p>Examples of US chains that list it. Stock varies by store.</p></details>` : '';
 const feature = p => `<article class="feature"><a class="pic" href="#/p/${p.id}" tabindex="-1" aria-hidden="true">${pic(p)}</a><div class="info"><h2><a href="#/p/${p.id}">${esc(p.title)}</a></h2>
-  ${p.body ? `<p class="txt">${esc(p.body)}</p>` : ''}${facts(p)}${safeUrl(p.link) ? `<a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer nofollow">${p.kind === 'restaurant' ? 'See the place' : p.kind === 'recipe' ? 'See the original' : 'Where to buy'}</a>` : ''}</div></article>`;
+  ${p.body ? `<p class="txt">${esc(p.body)}</p>` : ''}${facts(p)}${stores(p) || (safeUrl(p.link) ? `<a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer nofollow">${p.kind === 'restaurant' ? 'See the place' : p.kind === 'recipe' ? 'See the original' : 'See it online'}</a>` : '')}</div></article>`;
 const card = p => `<article class="card"><div class="pic">${pic(p)}</div><h3><a href="#/p/${p.id}">${esc(p.title)}</a></h3><p><span>${esc(by(p) ? 'From ' + by(p) : p.place || p.cuisine || KIND[p.kind])}</span><span>${esc(p.price)}</span></p></article>`;
 const addBtn = (label, kind = '', status = 'tried') => `<button class="btn" data-do="add" data-kind="${kind}" data-status="${status}">${label}</button>`;
 const nothing = b => `<div class="nothing"><p>Nothing here yet</p>${b || ''}</div>`;
@@ -163,6 +164,7 @@ function postForm(p, id) {
     <label data-for="restaurant">Ordering tip<textarea name="order_tip" maxlength="600" style="min-height:70px" placeholder="Anything worth asking for">${esc(p.order_tip)}</textarea></label>
     <label data-for="recipe">Ingredients <small>One per line</small><textarea name="ingredients" maxlength="5000">${esc(p.ingredients)}</textarea></label>
     <label data-for="recipe">How to make it<textarea name="steps" maxlength="10000">${esc(p.steps)}</textarea></label>
+    <label data-for="snack food">Where to buy <small>Store chains, separated by commas</small><input name="stores" value="${esc(p.stores)}" maxlength="400" placeholder="Target, Safeway"></label>
     ${i('link', 'Link <small>Website, map or Instagram post</small>', 'type="url" maxlength="600" placeholder="https://"')}
     <label>Photos and videos <small>Up to 10. The first one is the cover.</small><input type="file" name="files" accept="image/*,video/mp4,video/quicktime,video/webm" multiple></label><div class="thumbs"></div>
     <p class="err"></p><div class="acts" style="margin:0"><button class="btn">Save</button><button type="button" class="lnk" data-do="close">Cancel</button></div></form>`);
@@ -211,7 +213,7 @@ const forms = {
     const d = new FormData(f), g = n => (d.get(n) || '').trim() || null, kind = d.get('kind'), urls = [];
     for (const m of media) { if (m.file) { m.url = await db.upload(m.file); delete m.file; } urls.push(m.url); }
     const row = {kind, status:d.get('status'), title:g('title'), place:kind === 'recipe' ? null : g('place'), cuisine:g('cuisine'), price:g('price'), verdict:d.get('status') === 'want' ? null : g('verdict'), diet:g('diet'),
-      healthy:d.has('healthy'), body:g('body'), order_tip:kind === 'restaurant' ? g('order_tip') : null, ingredients:kind === 'recipe' ? g('ingredients') : null, steps:kind === 'recipe' ? g('steps') : null, link:g('link'), media:urls};
+      healthy:d.has('healthy'), body:g('body'), order_tip:kind === 'restaurant' ? g('order_tip') : null, ingredients:kind === 'recipe' ? g('ingredients') : null, steps:kind === 'recipe' ? g('steps') : null, link:g('link'), stores:['snack', 'food'].includes(kind) ? g('stores') : null, media:urls};
     const was = id && S.posts.find(p => p.id === id);
     if (row.status === 'tried' && was?.status === 'want') row.created_at = new Date().toISOString();
     await db.save('posts', row, id); dlg.close();
