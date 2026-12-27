@@ -245,6 +245,7 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('input', e => { if (e.target.id === 'q') S.q = e.target.value; else if (e.target.id === 'healthy') S.healthy = e.target.checked; else return; $('#results').innerHTML = show(mine(route()[0])); });
 addEventListener('hashchange', render);
+$('#more').addEventListener('click', e => { e.preventDefault(); const d = $('#disclaimer'); d.scrollIntoView(); d.focus({preventScroll:true}); });
 async function boot() { S.failed = false; S.loaded = !live; render(); try { await db.load(); S.loaded = true; } catch (x) { console.error(x); S.failed = true; } render(); }
 boot();
 })();
