@@ -142,3 +142,44 @@ insert into public.posts (author_id, media, kind, status, title, place, diet, bo
 (null, '{nuggets.webp}', 'snack', 'tried', 'MorningStar Farms Buffalo Chik''n Nuggets', 'MorningStar Farms', 'vegan', 'Good protein, and a helpful serving of it for a vegetarian. Eat them with salads, hot sauces, dressings, or by themselves.
 
 About 14 g of protein per 5 nuggets. Contains wheat and soy.', 'https://www.instacart.com/products/16290822-morning-star-farms-meatless-chicken-wings-plant-based-protein-vegan-meat-buffalo-10-5-oz', 'Target, Kroger, Publix, Stop & Shop, H-E-B, Wegmans, ShopRite, Food Lion, Ralphs');
+
+-- Posts from anyone, no login. They wait in "submissions" until the owner approves them.
+alter table public.posts add column initials text check (initials ~ '^[A-Z]{2,4}$');
+alter table public.tips add column initials text check (initials ~ '^[A-Z]{2,4}$');
+
+create table public.submissions (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null check (kind in ('restaurant','snack','food','recipe','tip')),
+  status text not null default 'tried' check (status in ('tried','want')),
+  title text not null check (char_length(title) between 1 and 80),
+  body text not null check (char_length(body) between 1 and 1000),
+  initials text not null check (initials ~ '^[A-Z]{2,4}$'),
+  photo text check (photo ~ '^[0-9a-f-]{36}\.jpg$'),
+  created_at timestamptz not null default now()
+);
+
+-- Spam brakes: 30 an hour, 100 waiting, 150 photos waiting.
+create function public.inbox_open() returns boolean
+language sql stable security definer set search_path = '' as
+$$ select count(*) < 100 and count(*) filter (where created_at > now() - interval '1 hour') < 30 from public.submissions $$;
+create function public.inbox_photos_open() returns boolean
+language sql stable security definer set search_path = '' as
+$$ select count(*) < 150 from storage.objects where bucket_id = 'inbox' $$;
+
+alter table public.submissions enable row level security;
+revoke all on public.submissions from anon, authenticated;
+grant insert (kind, status, title, body, initials, photo) on public.submissions to anon, authenticated;
+grant select, delete on public.submissions to authenticated;
+create policy "anyone sends" on public.submissions for insert to anon, authenticated with check ((select public.inbox_open()));
+create policy "owner reads" on public.submissions for select to authenticated using ((select public.my_role()) = 'owner');
+create policy "owner clears" on public.submissions for delete to authenticated using ((select public.my_role()) = 'owner');
+
+-- Waiting photos are private. Only the owner can see them.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('inbox', 'inbox', false, 3145728, array['image/jpeg']);
+create policy "anyone sends a photo" on storage.objects for insert to anon, authenticated
+  with check (bucket_id = 'inbox' and name ~ '^[0-9a-f-]{36}\.jpg$' and (select public.inbox_photos_open()));
+create policy "owner sees waiting photos" on storage.objects for select to authenticated
+  using (bucket_id = 'inbox' and (select public.my_role()) = 'owner');
+create policy "owner clears waiting photos" on storage.objects for delete to authenticated
+  using (bucket_id = 'inbox' and (select public.my_role()) = 'owner');
