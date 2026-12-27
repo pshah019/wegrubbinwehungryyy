@@ -2,22 +2,22 @@
 'use strict';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const safeUrl = u => /^(https?:\/\/|data:image\/|blob:)/i.test(u || '') ? u : '';
-const KIND = {restaurant:'Restaurant', snack:'Snack', food:'Food item', recipe:'Recipe'};
+const safeUrl = u => /^(https?:\/\/|data:image\/|blob:|[\w-]+\.webp$)/i.test(u || '') ? u : '';
+const KIND = {restaurant:'Restaurant', snack:'Snack', food:'Food', recipe:'Recipe'};
 const VERDICT = {worth:'Worth every penny', fair:'Good for the price', deal:'Only on a deal', skip:'Skip it'};
-const DIET = {vegetarian:'Vegetarian', vegan:'Vegan', ask:'Veggie if you ask'};
+const DIET = {vegetarian:'Vegetarian', vegan:'Vegan', ask:'Vegetarian if you ask'};
 const cfg = window.WG_CONFIG || {};
 const live = !!cfg.url;
 const sb = live && window.supabase ? window.supabase.createClient(cfg.url, cfg.key) : null;
 
-const S = {posts:[], comments:[], tips:window.WG_TIPS || [], people:[], invites:[], me:null, loaded:!live, failed:false,
-  pick:null, f:{kind:'', healthy:false, q:''}};
+const S = {posts:[], comments:[], tips:[], people:[], invites:[], me:null, loaded:!live, failed:false,
+  q:'', healthy:false};
 const owner = () => S.me?.role === 'owner';
 const person = id => S.people.find(p => p.id === id);
 const byOwner = p => !p.author_id || person(p.author_id)?.role === 'owner';  // no author yet: added before the owner's login existed
 
 /* ---------- data: Supabase when connected, this browser when not ---------- */
-const KEY = 'wg-preview';
+const KEY = 'wg-preview-2';
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({posts:S.posts, comments:S.comments, tips:S.tips})); } catch { toast('This device is out of preview space'); } };
 const ok = r => { if (r.error) throw r.error; return r.data; };
 const db = {
@@ -31,7 +31,7 @@ const db = {
     const [po, co, ti, pe] = (await Promise.all([
       sb.from('posts').select('*').order('created_at', {ascending:false}).limit(1000),
       sb.from('comments').select('*').order('created_at').limit(1000),
-      sb.from('tips').select('*').order('sort').order('cuisine'),
+      sb.from('tips').select('*').order('created_at', {ascending:false}),
       sb.from('profiles').select('id,name,role')])).map(ok);
     Object.assign(S, {posts:po, comments:co, tips:ti, people:pe});
     const {data:{session}} = await sb.auth.getSession();
@@ -71,100 +71,73 @@ async function shrink(file) {
 
 /* ---------- pieces ---------- */
 const isVid = u => /\.(mp4|mov|webm)$/i.test(u);
-const mediaTag = (u, full, alt) => isVid(u) ? `<video src="${esc(safeUrl(u))}" ${full ? 'controls' : 'muted'} playsinline preload="metadata"></video>` : `<img src="${esc(safeUrl(u))}" alt="${esc(alt)}" loading="lazy">`;
-const tags = p => `<div class="tags">${p.verdict ? `<span class="tag ${p.verdict}">${VERDICT[p.verdict]}</span>` : ''}${p.diet ? `<span class="tag">${DIET[p.diet]}</span>` : ''}${p.healthy ? '<span class="tag">Healthy</span>' : ''}</div>`;
-const meta = p => [KIND[p.kind], p.cuisine, p.place, p.price].filter(Boolean).map(esc).join(', ');
-const card = p => `<article class="item"><div class="pic">${p.media?.length ? mediaTag(p.media[0], false, p.title) : `<span aria-hidden="true">${esc(p.title)}</span>`}</div>
-  <h3><a href="#/p/${p.id}">${esc(p.title)}</a></h3><p class="meta">${meta(p)}${byOwner(p) ? '' : `, from ${esc(person(p.author_id)?.name || 'the crew')}`}</p>
-  ${p.body ? `<p class="cut">${esc(p.body)}</p>` : ''}${tags(p)}</article>`;
-const ticket = t => `<article class="ticket"><div class="row1"><h3>${esc(t.cuisine)}</h3><b>Say this</b></div>
-  <blockquote>“${esc(t.ask)}”</blockquote>
-  ${t.local_phrase ? `<div class="loc"><strong>${esc(t.local_phrase)}</strong>${t.local_say ? `<span>${esc(t.local_say)}</span>` : ''}</div>` : ''}
-  <dl>${t.watch_for ? `<div><dt>Watch for</dt><dd>${esc(t.watch_for)}</dd></div>` : ''}${t.easy_win ? `<div><dt>Easy win</dt><dd>${esc(t.easy_win)}</dd></div>` : ''}</dl>
-  <div class="acts"><button class="lnk" data-do="copytip" data-id="${t.id}">Copy it</button>${owner() ? `<button class="lnk" data-do="edittip" data-id="${t.id}">Edit</button>` : ''}</div></article>`;
-const empty = (h, p, b = '') => `<div class="empty"><h3>${h}</h3><p>${p}</p>${b}</div>`;
-const addBtn = (label, kind = '', status = 'tried') => S.me ? `<button class="btn" data-do="add" data-kind="${kind}" data-status="${status}">${label}</button>` : '';
-const waiting = () => S.failed ? empty("The picks didn't load", 'Check your connection, then try again.', '<button class="btn alt" data-do="retry">Try again</button>') : S.loaded ? '' : '<p class="meta">Loading the picks…</p>';
+const mediaTag = (u, full, alt) => isVid(u) ? `<video src="${esc(safeUrl(u))}" ${full ? 'controls' : 'muted'} playsinline preload="metadata"></video>` : `<img src="${esc(safeUrl(u))}" alt="${esc(alt)}">`;
+const pic = p => p.media?.length ? mediaTag(p.media[0], false, p.title) : `<span class="blank ${p.kind}" aria-hidden="true">${KIND[p.kind]}</span>`;
+const by = p => byOwner(p) ? '' : person(p.author_id)?.name || 'Crew';
+const facts = p => { const r = [['Price', p.price], ['Worth it?', VERDICT[p.verdict]], [p.kind === 'restaurant' ? 'Where' : 'Brand', p.place], ['Cuisine', p.cuisine], ['Diet', [DIET[p.diet], p.healthy && 'Healthy'].filter(Boolean).join(', ')], ['From', by(p)]].filter(x => x[1]);
+  return r.length ? `<dl>${r.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''; };
+const feature = p => `<article class="feature"><a class="pic" href="#/p/${p.id}" tabindex="-1" aria-hidden="true">${pic(p)}</a><div class="info"><h2><a href="#/p/${p.id}">${esc(p.title)}</a></h2>
+  ${p.body ? `<p class="txt">${esc(p.body)}</p>` : ''}${facts(p)}${safeUrl(p.link) ? `<a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer nofollow">${p.kind === 'restaurant' ? 'See the place' : p.kind === 'recipe' ? 'See the original' : 'Where to buy'}</a>` : ''}</div></article>`;
+const card = p => `<article class="card"><div class="pic">${pic(p)}</div><h3><a href="#/p/${p.id}">${esc(p.title)}</a></h3><p><span>${esc(by(p) ? 'From ' + by(p) : p.place || p.cuisine || KIND[p.kind])}</span><span>${esc(p.price)}</span></p></article>`;
+const addBtn = (label, kind = '', status = 'tried') => `<button class="btn" data-do="add" data-kind="${kind}" data-status="${status}">${label}</button>`;
+const nothing = b => `<div class="nothing"><p>Nothing here yet</p>${b || ''}</div>`;
+const waiting = () => S.failed ? `<div class="nothing"><p>This didn't load</p><button class="btn" data-do="retry">Try again</button></div>` : S.loaded ? '' : '<div class="nothing"><p>Loading</p></div>';
 
 /* ---------- pages ---------- */
-const mine = () => S.posts.filter(p => p.status === 'tried' && byOwner(p));
+const mine = k => S.posts.filter(p => p.status === 'tried' && byOwner(p) && (!k || p.kind === k));
 const wants = () => S.posts.filter(p => p.status === 'want' && byOwner(p));
 const crew = () => S.posts.filter(p => !byOwner(p));
-const wantRow = p => `<li><div><h3><a href="#/p/${p.id}">${esc(p.title)}</a></h3><p class="meta">${meta(p)}</p></div>${S.me?.id === p.author_id ? `<button class="btn alt" data-do="tried" data-id="${p.id}">I tried it</button>` : ''}</li>`;
-
+const TABS = [['', 'All', () => mine()], ['restaurant', 'Restaurants', () => mine('restaurant')], ['snack', 'Snacks', () => mine('snack')], ['food', 'Food', () => mine('food')], ['recipe', 'Recipes', () => mine('recipe')], ['try', 'To try', wants], ['crew', 'Crew', crew], ['tips', 'Tips', () => S.tips]];
+const show = l => { const q = S.q.trim().toLowerCase(), r = l.filter(p => (!S.healthy || p.healthy) && (!q || [p.title, p.place, p.cuisine, p.body, p.ingredients].join(' ').toLowerCase().includes(q)));
+  return r.length ? feature(r[0]) + (r.length > 1 ? `<div class="grid">${r.slice(1).map(card).join('')}</div>` : '') : '<div class="nothing"><p>No matches</p><button class="btn" data-do="clear">Clear search</button></div>'; };
+const picks = k => () => { const l = mine(k); return waiting() || (l.length ? `${l.length > 5 ? `<div class="find"><input type="search" id="q" aria-label="Search" placeholder="Search" value="${esc(S.q)}"><label class="ck"><input type="checkbox" id="healthy" ${S.healthy ? 'checked' : ''}>Healthy only</label></div>` : ''}<div id="results">${show(l)}</div>` : nothing(owner() ? addBtn('Add one', k) : '')); };
 const pages = {
-  home() {
-    const t = S.tips.find(x => x.id === S.pick) || S.tips[0], m = mine().slice(0, 6), w = wants().slice(0, 5);
-    return `<div class="hero"><div class="hero-in"><div><h1>Eat vegetarian anywhere. Just ask.</h1>
-      <p class="sub">Most kitchens can leave out the fish sauce. They just need to hear it. Pick what you're craving and show your server the ticket.</p>
-      <div class="chips" role="group" aria-label="Cuisine">${S.tips.map(x => `<button class="chip" data-do="pick" data-id="${x.id}" aria-pressed="${x.id === t?.id}">${esc(x.cuisine)}</button>`).join('')}</div></div>
-      <div aria-live="polite">${t ? ticket(t) : ''}</div></div></div>
-      <section><div class="head"><div><h2>Tastes good, worth the money</h2><p>Food I actually tried, with what it cost.</p></div>${addBtn('Add a pick')}</div>
-      ${waiting() || (m.length ? `<div class="grid">${m.map(card).join('')}</div>` : empty('First picks are on the way', S.me ? 'Add the last thing you ate that was worth the money.' : 'The tasting has started. Check back soon.', addBtn('Add your first pick')))}</section>
-      <section><div class="head"><div><h2>On my list to try</h2></div>${owner() ? addBtn('Add to the list', '', 'want') : ''}</div>
-      ${waiting() || (w.length ? `<ul class="list">${w.map(wantRow).join('')}</ul>` : empty('Nothing on the list yet', owner() ? 'Save a spot, a snack or a recipe so you remember it.' : 'New places and foods to try will show up here.'))}</section>`;
-  },
-  picks() {
-    const f = S.f, chip = (v, l) => `<button class="chip" data-do="kind" data-id="${v}" aria-pressed="${f.kind === v}">${l}</button>`;
-    return `<section><div class="head"><div><h1>My picks</h1><p>My recs only, no comments. Just what tasted good and what it cost.</p></div>${owner() ? addBtn('Add a pick', f.kind) : ''}</div>
-      <div class="bar">${chip('', 'Everything')}${chip('restaurant', 'Restaurants')}${chip('snack', 'Snacks')}${chip('food', 'Food items')}${chip('recipe', 'Recipes')}<button class="chip" data-do="healthy" aria-pressed="${f.healthy}">Healthy</button>
-      <input type="search" id="q" aria-label="Search picks" placeholder="Search picks" value="${esc(f.q)}"></div><div id="results">${results()}</div></section>`;
-  },
-  list() {
-    const w = wants();
-    return `<section><div class="head"><div><h1>To try</h1><p>Spots, snacks and recipes I haven't gotten to yet.</p></div>${owner() ? addBtn('Add to the list', '', 'want') : ''}</div>
-      ${waiting() || (w.length ? `<ul class="list">${w.map(wantRow).join('')}</ul>` : empty('Nothing on the list yet', owner() ? 'Save something the next time a friend says "you have to try this."' : 'New places and foods to try will show up here.'))}</section>`;
-  },
-  veggie() {
-    return `<section><div class="head"><div><h1>Order veggie anywhere</h1><p>One clear sentence fixes most menus. Read it out loud, or hand over your phone.</p></div>${owner() ? '<button class="btn" data-do="edittip">Add a cuisine</button>' : ''}</div></section><div class="tickets">${S.tips.map(ticket).join('')}</div>`;
-  },
+  '': picks(''), restaurant: picks('restaurant'), snack: picks('snack'), food: picks('food'), recipe: picks('recipe'),
+  try() { const w = wants(); return waiting() || (w.length ? `<ul class="list">${w.map(p => `<li><h3><a href="#/p/${p.id}">${esc(p.title)}</a></h3><p>${esc([KIND[p.kind], p.place].filter(Boolean).join(', '))}</p>${S.me?.id === p.author_id ? `<button class="btn" data-do="tried" data-id="${p.id}">I tried it</button>` : ''}</li>`).join('')}</ul>` : nothing(owner() ? addBtn('Add one', '', 'want') : '')); },
+  tips() { return waiting() || (S.tips.length ? `<ul class="tips">${S.tips.map(t => `<li><h3>${esc(t.title)}</h3><div><p class="txt">${esc(t.body)}</p>${t.phrase ? `<p class="phrase">${esc(t.phrase)}</p>` : ''}${owner() ? `<button class="lnk" data-do="edittip" data-id="${t.id}">Edit</button>` : ''}</div></li>`).join('')}</ul>` : '') + (owner() ? S.tips.length ? '<button class="btn" data-do="edittip">Add a tip</button>' : nothing('<button class="btn" data-do="edittip">Add a tip</button>') : S.tips.length ? '' : nothing()); },
   crew() {
-    const c = crew(), inv = S.invites;
-    return `<section><div class="head"><div><h1>The crew</h1><p>Recs from people I trust. You can only get in with an invite.</p></div>${S.me && !owner() ? addBtn('Add a rec') : ''}</div>
-      ${waiting() || (c.length ? `<div class="grid">${c.map(card).join('')}</div>` : empty('No crew recs yet', owner() ? 'Invite someone whose taste you trust. Their recs land here.' : 'Recs from invited friends will show up here.'))}</section>
-      ${owner() ? `<section><div class="head"><div><h2>Invites</h2><p>Each link works once and lasts 14 days.</p></div><button class="btn" data-do="invite">Make an invite link</button></div>
-      <ul class="list">${inv.map(i => `<li><div><h3>${esc(i.label || 'Invite')}</h3><p class="meta">${new Date(i.expires_at) < new Date() ? 'Expired' : 'Good until ' + new Date(i.expires_at).toLocaleDateString()}</p></div><div><button class="lnk" data-do="copyinvite" data-id="${i.code}">Copy link</button> &nbsp; <button class="lnk bad" data-do="delinvite" data-id="${i.code}">Cancel</button></div></li>`).join('')}
-      ${S.people.filter(p => p.role === 'member').map(p => `<li><div><h3>${esc(p.name)}</h3><p class="meta">In the crew</p></div><button class="lnk bad" data-do="kick" data-id="${p.id}">Remove</button></li>`).join('')}</ul></section>` : ''}`;
+    const c = crew(), w = waiting(), ppl = S.people.filter(p => p.role === 'member'); if (w) return w;
+    return (c.length ? show(c) : nothing(owner() ? '<button class="btn" data-do="invite">Invite someone</button>' : S.me ? addBtn('Add one') : ''))
+      + (owner() && (c.length || S.invites.length || ppl.length) ? `<section class="people"><h2>People</h2><ul class="list">${S.invites.map(i => `<li><h3>${esc(i.label || 'Invite')}</h3><p>${new Date(i.expires_at) < new Date() ? 'Invite expired' : 'Invited, link good until ' + new Date(i.expires_at).toLocaleDateString()}</p><span><button class="lnk" data-do="copyinvite" data-id="${i.code}">Copy link</button> <button class="lnk bad" data-do="delinvite" data-id="${i.code}">Cancel</button></span></li>`).join('')}${ppl.map(p => `<li><h3>${esc(p.name)}</h3><p>Can post</p><button class="lnk bad" data-do="kick" data-id="${p.id}">Remove</button></li>`).join('')}</ul><button class="btn" data-do="invite">Invite someone</button></section>` : '');
   },
   p(id) {
     const p = S.posts.find(x => x.id === id);
-    if (!p) return `<section>${waiting() || empty("That pick isn't here", 'It may have been taken down.', '<a class="btn alt" href="#/picks">See all picks</a>')}</section>`;
+    if (!p) return waiting() || '<div class="nothing"><p>This one is gone</p><a class="btn" href="#/">See everything</a></div>';
     const own = S.me?.id === p.author_id, cs = S.comments.filter(c => c.post_id === id);
-    return `<section class="post"><h1>${esc(p.title)}</h1><p class="meta" style="margin-top:10px">${meta(p)}${byOwner(p) ? '' : `, from ${esc(person(p.author_id)?.name || 'the crew')}`}</p>${tags(p)}
-      ${p.media?.length ? `<div class="media">${p.media.map(u => mediaTag(u, true, p.title)).join('')}</div>` : ''}
-      ${p.body ? `<p class="txt">${esc(p.body)}</p>` : ''}${p.order_tip ? `<p class="say"><b>How to order it:</b> ${esc(p.order_tip)}</p>` : ''}
-      ${p.ingredients ? `<h2>Ingredients</h2><p class="txt">${esc(p.ingredients)}</p>` : ''}${p.steps ? `<h2>How to make it</h2><p class="txt">${esc(p.steps)}</p>` : ''}
-      <div class="acts">${safeUrl(p.link) ? `<a class="btn alt" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer nofollow">Open the link</a>` : ''}<button class="lnk" data-do="share" data-id="${id}">Copy link to this</button>
-      ${own && p.status === 'want' ? `<button class="btn" data-do="tried" data-id="${id}">I tried it</button>` : ''}${own ? `<button class="lnk" data-do="caption" data-id="${id}">Copy Instagram caption</button><button class="lnk" data-do="edit" data-id="${id}">Edit</button>` : ''}${own || owner() ? `<button class="lnk bad" data-do="delpost" data-id="${id}">Delete</button>` : ''}</div>
-      ${byOwner(p) ? '' : `<h2>Comments</h2>${cs.map(c => `<div class="cm"><b>${esc(person(c.author_id)?.name || 'Crew')}</b><p class="txt" style="margin:2px 0 0">${esc(c.body)}</p>${owner() || c.author_id === S.me?.id ? `<button class="lnk bad" data-do="delcomment" data-id="${c.id}">Delete comment</button>` : ''}</div>`).join('') || '<p class="meta" style="margin-top:8px">No comments yet.</p>'}
-      ${S.me ? `<form data-form="comment" data-id="${id}" style="margin-top:18px"><label>Add a comment<textarea name="body" maxlength="1000" required></textarea></label><p class="err"></p><div><button class="btn">Post comment</button></div></form>` : ''}`}</section>`;
+    return `<div class="post">${feature(p)}
+      ${p.media?.length > 1 ? `<div class="media">${p.media.slice(1).map(u => mediaTag(u, true, p.title)).join('')}</div>` : ''}${p.media?.length && isVid(p.media[0]) ? `<div class="media">${mediaTag(p.media[0], true, p.title)}</div>` : ''}
+      <div class="cols">${p.order_tip ? `<div><h3>Ordering tip</h3><p class="txt">${esc(p.order_tip)}</p></div>` : ''}${p.ingredients ? `<div><h3>Ingredients</h3><p class="txt">${esc(p.ingredients)}</p></div>` : ''}${p.steps ? `<div><h3>How to make it</h3><p class="txt">${esc(p.steps)}</p></div>` : ''}</div>
+      <div class="acts"><button class="lnk" data-do="share" data-id="${id}">Copy link</button>${own ? `${p.status === 'want' ? `<button class="lnk" data-do="tried" data-id="${id}">I tried it</button>` : ''}<button class="lnk" data-do="caption" data-id="${id}">Copy Instagram caption</button><button class="lnk" data-do="edit" data-id="${id}">Edit</button>` : ''}${own || owner() ? `<button class="lnk bad" data-do="delpost" data-id="${id}">Delete</button>` : ''}</div>
+      ${byOwner(p) ? '' : `<section class="people"><h2>Comments</h2>${cs.map(c => `<div class="cm"><b>${esc(person(c.author_id)?.name || 'Crew')}</b><p class="txt">${esc(c.body)}</p>${owner() || c.author_id === S.me?.id ? `<button class="lnk bad" data-do="delcomment" data-id="${c.id}">Delete</button>` : ''}</div>`).join('')}
+      ${S.me ? `<form data-form="comment" data-id="${id}"><label>Add a comment<textarea name="body" maxlength="1000" required></textarea></label><p class="err"></p><div><button class="btn">Post comment</button></div></form>` : cs.length ? '' : '<p>No comments yet</p>'}</section>`}</div>`;
   },
   join(code) {
-    return `<section class="post"><h1>You're invited</h1><p class="txt">Make a login and you can post your own recs.</p>
-      <form data-form="join" data-id="${esc(code)}" style="margin-top:22px;max-width:420px"><label>Your name <small>Shown on your posts</small><input name="name" required maxlength="40" autocomplete="nickname"></label>
+    return `<form class="join" data-form="join" data-id="${esc(code)}"><h2>You're invited. Make your login.</h2><label>Your name <small>Shown on your posts</small><input name="name" required maxlength="40" autocomplete="nickname"></label>
       <label>Email <small>Never shown on the site</small><input type="email" name="email" required autocomplete="email"></label><label>Password <small>At least 10 characters</small><input type="password" name="password" required minlength="10" autocomplete="new-password"></label>
-      <p class="err"></p><div><button class="btn">Make my login</button></div></form></section>`;
+      <p class="err"></p><div><button class="btn">Make my login</button></div></form>`;
   }
 };
-function results() {
-  const f = S.f, q = f.q.trim().toLowerCase(), all = mine();
-  const r = all.filter(p => (!f.kind || p.kind === f.kind) && (!f.healthy || p.healthy) && (!q || [p.title, p.place, p.cuisine, p.body, p.ingredients].join(' ').toLowerCase().includes(q)));
-  return waiting() || (r.length ? `<div class="grid">${r.map(card).join('')}</div>` : all.length ? empty('Nothing matches', 'Try another filter or a shorter search.', '<button class="btn alt" data-do="clear">Clear filters</button>') : empty('First picks are on the way', owner() ? 'Add the last thing you ate that was worth the money.' : 'The tasting has started. Check back soon.'));
-}
-
-const NAV = [['picks','My picks'],['list','To try'],['veggie','Order veggie'],['crew','Crew']];
-let lastPage;
+const route = () => { const [, pg = '', arg = ''] = location.hash.split('/'); return [Object.hasOwn(pages, pg) ? pg : '', decodeURIComponent(arg)]; };
+let last;
 function render() {
-  const [, pg = '', arg = ''] = location.hash.split('/'), page = Object.hasOwn(pages, pg) ? pg : 'home';
-  $('#nav').innerHTML = NAV.map(([k, l]) => `<a href="#/${k}" ${k === page ? 'aria-current="page"' : ''}>${l}</a>`).join('') + (S.me ? '<button class="btn" data-do="add">Add</button>' : '');
-  $('#notice').innerHTML = live ? '' : '<p>Preview: what you add is saved only in this browser.</p>';
-  $('#account').innerHTML = !live ? '' : S.me ? `<span>Signed in as ${esc(S.me.name)}</span> <button class="lnk" data-do="signout">Sign out</button>` : '<button class="lnk" data-do="signin">Crew sign in</button>';
-  $('#main').innerHTML = pages[page](decodeURIComponent(arg));
-  const p = page === 'p' && S.posts.find(x => x.id === arg);
-  document.title = (p ? p.title + ' | ' : page === 'home' ? '' : (NAV.find(n => n[0] === page)?.[1] || 'Join') + ' | ') + 'WeGrubbinWeHungryyy';
-  if (lastPage !== undefined && lastPage !== location.hash) { scrollTo(0, 0); $('#main').focus({preventScroll:true}); }
-  lastPage = location.hash;
+  const [pg, arg] = route(), p = pg === 'p' && S.posts.find(x => x.id === arg), tab = TABS.find(t => t[0] === pg);
+  document.body.classList.toggle('inner', !tab);
+  $('#tabs').innerHTML = TABS.map(([k, l, n]) => { const c = n().length; return `<a href="#/${k}" ${tab && k === pg ? 'aria-current="page"' : ''} class="${c ? '' : 'zero'}">${l}${c && k ? `<sup>${c}</sup>` : ''}</a>`; }).join('');
+  $('#me').innerHTML = S.me ? '<button class="btn" data-do="add">Add</button>' : '';
+  $('#account').innerHTML = !live ? 'Preview. What you add stays in this browser.' : S.me ? `${esc(S.me.name)} <button class="lnk" data-do="signout">Sign out</button>` : '<button class="lnk" data-do="signin">Sign in</button>';
+  $('#main').innerHTML = pages[pg](arg);
+  document.title = (p ? p.title + ' | ' : tab?.[0] ? tab[1] + ' | ' : '') + 'WeGrubbinWeHungryyy';
+  if (last !== undefined && last !== location.hash) { S.q = ''; if (!tab || scrollY > $('.bar').offsetTop) scrollTo(0, tab ? $('.bar').offsetTop : 0); $('#main').focus({preventScroll:true}); }
+  last = location.hash; fit();
 }
+// The name always fills the full width of the screen.
+function fit() {
+  const m = $('.mark'); if (document.body.classList.contains('inner')) { m.querySelectorAll('span').forEach(s => s.style.fontSize = ''); return; }
+  const stacked = innerWidth < 700, sp = [...m.children], w = m.clientWidth; sp.forEach(s => s.style.fontSize = '100px');
+  const ws = sp.map(s => s.getBoundingClientRect().width), one = ws[0] + ws[1];
+  sp.forEach((s, i) => s.style.fontSize = (w / (stacked ? ws[i] : one) * 99.4).toFixed(2) + 'px');
+}
+addEventListener('resize', fit); document.fonts?.ready.then(fit); document.fonts?.addEventListener?.('loadingdone', fit);
 let tt; const toast = m => { $('#toast').textContent = m; clearTimeout(tt); tt = setTimeout(() => $('#toast').textContent = '', 3500); };
 const copy = async (t, m) => { try { await navigator.clipboard.writeText(t); toast(m); } catch { open(`<div class="in"><h2>Copy this</h2><textarea readonly style="margin:14px 0">${esc(t)}</textarea><button class="btn" data-do="close">Done</button></div>`); $('#dlg textarea').select(); } };
 const say = e => /invite_invalid|Database error saving/i.test(e?.message) ? 'That invite was already used or has expired. Ask for a new one.' : /Invalid login/i.test(e?.message) ? "That email and password don't match." : /fetch|network|offline/i.test(e?.message) ? "Couldn't reach the site. Check your connection and try again." : e?.message || 'That didn\'t save. Try again.';
@@ -178,16 +151,16 @@ const thumbs = () => { const t = $('.thumbs', dlg); if (t) t.innerHTML = media.m
 function postForm(p, id) {
   media = (p.media || []).map(url => ({url}));
   const i = (n, l, x = '') => `<label>${l}<input name="${n}" value="${esc(p[n])}" ${x}></label>`;
-  open(`<form data-form="post" data-id="${id || ''}"><h2>${id ? 'Edit' : p.status === 'want' ? 'Add to the list' : 'Add a pick'}</h2>
+  open(`<form data-form="post" data-id="${id || ''}"><h2>${id ? 'Edit' : 'Add something'}</h2>
     <div class="pair"><label>What is it<select name="kind">${Object.entries(KIND).map(([k, l]) => `<option value="${k}" ${k === p.kind ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <label>Did you try it<select name="status"><option value="tried">Yes, tried it</option><option value="want" ${p.status === 'want' ? 'selected' : ''}>Not yet, on the list</option></select></label></div>
     ${i('title', 'Name', 'required maxlength="120"')}
     <label data-for="restaurant snack food"><span data-place></span><input name="place" value="${esc(p.place)}" maxlength="120"></label>
-    <div class="pair">${i('cuisine', 'Cuisine', 'maxlength="60" placeholder="Thai"')}${i('price', 'Price', 'maxlength="40" placeholder="$12"')}</div>
-    <div class="pair"><label data-tried>Worth the money?<select name="verdict">${opts(VERDICT, p.verdict, 'Not rated')}</select></label><label>Veggie?<select name="diet">${opts(DIET, p.diet, 'Not sure')}</select></label></div>
+    <div class="pair">${i('cuisine', 'Cuisine', 'maxlength="60" ')}${i('price', 'Price', 'maxlength="40" placeholder="$12"')}</div>
+    <div class="pair"><label data-tried>Worth the money?<select name="verdict">${opts(VERDICT, p.verdict, 'Not rated')}</select></label><label>Diet<select name="diet">${opts(DIET, p.diet, 'Not sure')}</select></label></div>
     <label class="ck"><input type="checkbox" name="healthy" ${p.healthy ? 'checked' : ''}>Healthy</label>
     <label>What to know<textarea name="body" maxlength="5000" placeholder="How it tasted, what to get, who told you about it">${esc(p.body)}</textarea></label>
-    <label data-for="restaurant">How to order it veggie<textarea name="order_tip" maxlength="600" style="min-height:70px" placeholder="Ask for soy sauce instead of fish sauce">${esc(p.order_tip)}</textarea></label>
+    <label data-for="restaurant">Ordering tip<textarea name="order_tip" maxlength="600" style="min-height:70px" placeholder="Anything worth asking for">${esc(p.order_tip)}</textarea></label>
     <label data-for="recipe">Ingredients <small>One per line</small><textarea name="ingredients" maxlength="5000">${esc(p.ingredients)}</textarea></label>
     <label data-for="recipe">How to make it<textarea name="steps" maxlength="10000">${esc(p.steps)}</textarea></label>
     ${i('link', 'Link <small>Website, map or Instagram post</small>', 'type="url" maxlength="600" placeholder="https://"')}
@@ -202,26 +175,23 @@ function syncForm() {
   $('[data-tried]', f).hidden = f.status.value === 'want';
 }
 function tipForm(t = {}) {
-  const a = (n, l, r) => `<label>${l}<textarea name="${n}" maxlength="400" style="min-height:64px" ${r || ''}>${esc(t[n])}</textarea></label>`;
-  open(`<form data-form="tip" data-id="${t.id || ''}"><h2>${t.id ? 'Edit ' + esc(t.cuisine) : 'Add a cuisine'}</h2><label>Cuisine<input name="cuisine" required maxlength="60" value="${esc(t.cuisine)}"></label>
-    ${a('ask', 'What to say', 'required')}${a('local_phrase', 'In their language')}${a('local_say', 'How to say it')}${a('watch_for', 'Watch for')}${a('easy_win', 'Easy win')}
-    <p class="err"></p><div class="acts" style="margin:0"><button class="btn">Save</button><button type="button" class="lnk" data-do="close">Cancel</button>${t.id ? `<button type="button" class="lnk bad" data-do="deltip" data-id="${t.id}">Delete</button>` : ''}</div></form>`);
+  open(`<form data-form="tip" data-id="${t.id || ''}"><h2>${t.id ? 'Edit tip' : 'Add a tip'}</h2><label>Title<input name="title" required maxlength="80" value="${esc(t.title)}"></label>
+    <label>The tip<textarea name="body" required maxlength="1000">${esc(t.body)}</textarea></label><label>What to say <small>Optional, in any language</small><input name="phrase" maxlength="300" value="${esc(t.phrase)}"></label>
+    <p class="err"></p><div class="acts"><button class="btn">Save</button><button type="button" class="lnk" data-do="close">Cancel</button>${t.id ? `<button type="button" class="lnk bad" data-do="deltip" data-id="${t.id}">Delete</button>` : ''}</div></form>`);
 }
-const caption = p => [p.title + (p.place ? `, ${p.place}` : ''), [p.price, VERDICT[p.verdict]].filter(Boolean).join('. '), p.body, p.order_tip && `How to order it: ${p.order_tip}`,
+const caption = p => [p.title + (p.place ? `, ${p.place}` : ''), [p.price, VERDICT[p.verdict]].filter(Boolean).join('. '), p.body, p.order_tip && `Ordering tip: ${p.order_tip}`,
   ['wegrubbinwehungryyy', p.diet === 'vegan' ? 'vegan' : p.diet && 'vegetarian', p.healthy && 'healthyfood', p.cuisine && p.cuisine.toLowerCase().replace(/[^a-z0-9]/g, '') + 'food', p.kind === 'recipe' && 'recipe'].filter(Boolean).map(x => '#' + x).join(' ')].filter(Boolean).join('\n\n');
 const link = h => location.href.split('#')[0] + '#/' + h;
 const sure = (q, act, id, b) => open(`<div class="in"><h2>${q}</h2><p style="margin:10px 0 18px">This can't be undone.</p><button class="btn" data-do="${act}" data-id="${esc(id)}" data-yes="1">${b}</button> &nbsp; <button class="lnk" data-do="close">Keep it</button></div>`);
 
 const acts = {
-  pick: id => { S.pick = id; const x = $('.chips').scrollLeft; render(); $('.chips').scrollLeft = x; $(`.chip[data-id="${CSS.escape(id)}"]`)?.focus({preventScroll:true}); },
-  kind: id => { S.f.kind = id; render(); }, healthy: () => { S.f.healthy = !S.f.healthy; render(); }, clear: () => { S.f = {kind:'', healthy:false, q:''}; render(); },
+  clear: () => { S.q = ''; S.healthy = false; render(); },
   retry: () => boot(), close: () => dlg.close(),
-  add: (_, d) => postForm({kind:d.kind || 'restaurant', status:d.status || 'tried'}),
+  add: (_, d) => postForm({kind:d.kind || (KIND[route()[0]] ? route()[0] : 'restaurant'), status:d.status || (route()[0] === 'try' ? 'want' : 'tried')}),
   edit: id => postForm(S.posts.find(p => p.id === id), id),
   tried: id => postForm({...S.posts.find(p => p.id === id), status:'tried'}, id),
   unmedia: i => { media.splice(+i, 1); thumbs(); },
   edittip: id => tipForm(S.tips.find(t => t.id === id)),
-  copytip: id => { const t = S.tips.find(x => x.id === id); return copy([t.ask, t.local_phrase].filter(Boolean).join('\n'), 'Copied'); },
   share: id => copy(link('p/' + id), 'Link copied'), caption: id => copy(caption(S.posts.find(p => p.id === id)), 'Caption copied'),
   copyinvite: id => copy(link('join/' + id), 'Invite link copied'),
   invite: () => live ? open('<form data-form="invite"><h2>Make an invite link</h2><label>Who is it for<input name="label" maxlength="60" required></label><p class="err"></p><div><button class="btn">Make the link</button></div></form>') : toast('Invites work once the database is connected'),
@@ -230,10 +200,10 @@ const acts = {
   delpost: async (id, d) => { if (!d.yes) return sure('Delete this post?', 'delpost', id, 'Delete');
     const files = (S.posts.find(p => p.id === id)?.media || []); await db.del('posts', id);
     if (live && files.length) await sb.storage.from('media').remove(files.map(u => u.split('/media/')[1]).filter(Boolean));
-    dlg.close(); location.hash = '#/picks'; render(); toast('Deleted'); },
+    dlg.close(); location.hash = '#/'; render(); toast('Deleted'); },
   delcomment: async id => { await db.del('comments', id); render(); toast('Comment deleted'); },
-  deltip: async (id, d) => { if (!d.yes) return sure('Delete this cuisine?', 'deltip', id, 'Delete'); await db.del('tips', id); dlg.close(); render(); toast('Deleted'); },
-  signin: () => open('<form data-form="signin"><h2>Crew sign in</h2><label>Email<input type="email" name="email" required autocomplete="email"></label><label>Password<input type="password" name="password" required autocomplete="current-password"></label><p class="err"></p><div class="acts" style="margin:0"><button class="btn">Sign in</button><button type="button" class="lnk" data-do="close">Cancel</button></div></form>'),
+  deltip: async (id, d) => { if (!d.yes) return sure('Delete this tip?', 'deltip', id, 'Delete'); await db.del('tips', id); dlg.close(); render(); toast('Deleted'); },
+  signin: () => open('<form data-form="signin"><h2>Sign in</h2><label>Email<input type="email" name="email" required autocomplete="email"></label><label>Password<input type="password" name="password" required autocomplete="current-password"></label><p class="err"></p><div class="acts" style="margin:0"><button class="btn">Sign in</button><button type="button" class="lnk" data-do="close">Cancel</button></div></form>'),
   signout: async () => { await sb.auth.signOut(); await db.load(); render(); toast('Signed out'); }
 };
 const forms = {
@@ -245,8 +215,8 @@ const forms = {
     const was = id && S.posts.find(p => p.id === id);
     if (row.status === 'tried' && was?.status === 'want') row.created_at = new Date().toISOString();
     await db.save('posts', row, id); dlg.close();
-    const h = id ? '#/p/' + id : row.status === 'want' ? '#/list' : owner() ? '#/picks' : '#/crew';
-    S.f = {kind:'', healthy:false, q:''}; if (location.hash !== h) location.hash = h; render(); toast('Saved');
+    const h = id ? '#/p/' + id : !owner() ? '#/crew' : row.status === 'want' ? '#/try' : '#/' + kind;
+    S.q = ''; S.healthy = false; if (location.hash !== h) location.hash = h; render(); toast('Saved');
   },
   async tip(f, id) { const row = Object.fromEntries([...new FormData(f)].map(([k, v]) => [k, v.trim()])); await db.save('tips', row, id); dlg.close(); render(); toast('Saved'); },
   async comment(f, id) { await db.save('comments', {post_id:id, body:f.body.value.trim()}); render(); toast('Comment posted'); },
@@ -273,7 +243,7 @@ document.addEventListener('change', e => {
   if (e.target.name === 'files') { for (const file of e.target.files) if (media.length < 10) media.push({file, url:URL.createObjectURL(file)}); e.target.value = ''; thumbs(); }
   else if (e.target.closest('form[data-form=post]')) syncForm();
 });
-document.addEventListener('input', e => { if (e.target.id === 'q') { S.f.q = e.target.value; $('#results').innerHTML = results(); } });
+document.addEventListener('input', e => { if (e.target.id === 'q') S.q = e.target.value; else if (e.target.id === 'healthy') S.healthy = e.target.checked; else return; $('#results').innerHTML = show(mine(route()[0])); });
 addEventListener('hashchange', render);
 async function boot() { S.failed = false; S.loaded = !live; render(); try { await db.load(); S.loaded = true; } catch (x) { console.error(x); S.failed = true; } render(); }
 boot();

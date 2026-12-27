@@ -1,15 +1,18 @@
-// Starter veggie-ordering guide. Once the database is connected, edit these on the site instead.
-window.WG_TIPS = [
- {cuisine:"Thai", ask:"Can you make it with no fish sauce and no shrimp paste? Soy sauce instead is perfect.", local_phrase:"ไม่ใส่น้ำปลา ไม่ใส่กะปิ", local_say:"mai sai nam pla, mai sai kapi (no fish sauce, no shrimp paste)", watch_for:"Fish sauce in stir-fries and pad thai, shrimp paste in curry pastes, oyster sauce on veggies.", easy_win:"Stir-fries made to order are the easiest swap. Curry paste is often made ahead, so ask about that one first."},
- {cuisine:"Vietnamese", ask:"Is the broth made with meat? And can I get soy sauce instead of fish sauce?", local_phrase:"Tôi ăn chay. Không nước mắm.", local_say:"toy an chai, khong nuoc mam (I eat vegetarian, no fish sauce)", watch_for:"Beef or chicken broth in pho, even the tofu one. Fish sauce in the dipping sauce.", easy_win:"Look for the word \"chay\" on the menu. It means vegetarian."},
- {cuisine:"Chinese", ask:"No oyster sauce, no minced pork and no chicken stock, please.", local_phrase:"我吃素,不要蚝油,不要肉末", local_say:"wǒ chī sù, bú yào háo yóu, bú yào ròu mò (I'm vegetarian, no oyster sauce, no minced meat)", watch_for:"Minced pork in mapo tofu and dry-fried green beans, oyster sauce on greens.", easy_win:"Mapo tofu and green beans are both easy to make without the pork, but only if you say it."},
- {cuisine:"Japanese", ask:"Is there fish dashi in the broth or sauce?", local_phrase:"かつおだしは入っていますか？", local_say:"katsuo dashi wa haitte imasu ka? (does it have bonito stock?)", watch_for:"Dashi in miso soup, udon, agedashi tofu and dipping sauces. Bonito flakes on top.", easy_win:"Avocado, cucumber and pickled radish rolls are usually safe. Ask for tofu with no bonito flakes."},
- {cuisine:"Korean", ask:"No meat, no fish sauce and no anchovy broth, please.", local_phrase:"고기, 액젓, 멸치 육수 빼고 해 주세요", local_say:"gogi, aekjeot, myeolchi yuksu ppaego hae juseyo", watch_for:"Fish sauce or salted shrimp in kimchi, anchovy broth in tofu stew.", easy_win:"Bibimbap with no meat. Ask if the kimchi has fish sauce before you dig in."},
- {cuisine:"Mexican", ask:"Are the beans made with lard, and is the rice cooked in chicken broth?", local_phrase:"¿Los frijoles llevan manteca? ¿El arroz lleva caldo de pollo?", local_say:"", watch_for:"Lard in refried beans and some tortillas or tamales, chicken broth in the rice.", easy_win:"Black beans are often made without lard, so ask if they can swap them in."},
- {cuisine:"Indian", ask:"Is there any egg in the naan, and is this gravy fully vegetarian?", local_phrase:"", local_say:"", watch_for:"Egg in some naan and desserts. Meat stock in some mixed-menu kitchens.", easy_win:"The easiest cuisine there is. South Indian spots often have fully vegetarian menus."},
- {cuisine:"Italian", ask:"Is there any meat stock, pancetta or anchovy in this?", local_phrase:"Senza brodo di carne, senza pancetta, senza acciughe", local_say:"no meat broth, no pancetta, no anchovies", watch_for:"Chicken stock in risotto and minestrone, anchovy in Caesar and puttanesca. Real Parmesan uses animal rennet.", easy_win:"Marinara, aglio e olio and margherita are usually good to go as they are."},
- {cuisine:"Middle Eastern", ask:"Is the lentil soup or the rice made with chicken stock?", local_phrase:"", local_say:"", watch_for:"Stock in rice and soups, meat in some stuffed grape leaves, falafel sharing a fryer with chicken.", easy_win:"A mezze spread of hummus, baba ghanoush, falafel and tabbouleh feeds the table cheap."},
- {cuisine:"Ethiopian", ask:"Can I get the veggie combo, the fasting one?", local_phrase:"የጾም በያይነቱ", local_say:"yetsom beyaynetu (fasting platter)", watch_for:"Spiced butter in some veggie dishes, if you skip dairy.", easy_win:"The veggie platter is made for sharing and usually one of the best deals on the menu."}
-].map((t,i)=>({id:"seed-"+i,sort:i,...t}));
-// Preview-only copy of the first pick. The live one is in the database.
-window.WG_POSTS = [{"id": "nuggets", "author_id": "me", "created_at": "2026-12-27T19:43:00Z", "media": [], "kind": "snack", "status": "tried", "title": "MorningStar Farms Buffalo Chik'n Nuggets", "place": "MorningStar Farms", "diet": "vegan", "body": "Good protein, and a really helpful serving of it if you're vegetarian. Eat them on a salad, with hot sauce or dressing, or just by themselves.\n\nThe label says about 14 g of protein per serving (5 nuggets). Contains wheat and soy.", "link": "https://www.instacart.com/products/16290822-morning-star-farms-meatless-chicken-wings-plant-based-protein-vegan-meat-buffalo-10-5-oz"}];
+// Shown only while no database is connected. The live posts are in Supabase.
+window.WG_POSTS = [
+ {
+  "id": "nuggets",
+  "author_id": "me",
+  "created_at": "2026-12-27T19:43:00Z",
+  "media": [
+   "nuggets.webp"
+  ],
+  "kind": "snack",
+  "status": "tried",
+  "title": "MorningStar Farms Buffalo Chik'n Nuggets",
+  "place": "MorningStar Farms",
+  "diet": "vegan",
+  "body": "Good protein, and a helpful serving of it for a vegetarian. Eat them with salads, hot sauces, dressings, or by themselves.\n\nAbout 14 g of protein per 5 nuggets. Contains wheat and soy.",
+  "link": "https://www.instacart.com/products/16290822-morning-star-farms-meatless-chicken-wings-plant-based-protein-vegan-meat-buffalo-10-5-oz"
+ }
+];
