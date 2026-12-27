@@ -10,11 +10,11 @@ const cfg = window.WG_CONFIG || {};
 const live = !!cfg.url;
 const sb = live && window.supabase ? window.supabase.createClient(cfg.url, cfg.key) : null;
 
-const S = {posts:[], comments:[], tips:[], people:[], invites:[], me:null, loaded:!live, failed:false,
+const S = {posts:[], comments:[], tips:[], people:[], invites:[], inbox:[], me:null, loaded:!live, failed:false,
   q:'', healthy:false};
 const owner = () => S.me?.role === 'owner';
 const person = id => S.people.find(p => p.id === id);
-const byOwner = p => !p.author_id || person(p.author_id)?.role === 'owner';  // no author yet: added before the owner's login existed
+const byOwner = p => !p.initials && (!p.author_id || person(p.author_id)?.role === 'owner');  // no author yet: added before the owner's login existed
 
 /* ---------- data: Supabase when connected, this browser when not ---------- */
 const KEY = 'wg-preview-2';
@@ -37,6 +37,8 @@ const db = {
     const {data:{session}} = await sb.auth.getSession();
     S.me = session ? person(session.user.id) || null : null;
     S.invites = owner() ? ok(await sb.from('invites').select('*').eq('role','member').is('used_at', null).order('created_at', {ascending:false})) : [];
+    S.inbox = owner() ? ok(await sb.from('submissions').select('*').order('created_at')) : [];
+    await Promise.all(S.inbox.filter(x => x.photo).map(async x => { x.url = (await sb.storage.from('inbox').createSignedUrl(x.photo, 3600)).data?.signedUrl; }));
   },
   async save(t, row, id) {
     if (live) { ok(id ? await sb.from(t).update(row).eq('id', id).select().single() : await sb.from(t).insert(row).select().single()); return db.load(); }
@@ -73,7 +75,7 @@ async function shrink(file) {
 const isVid = u => /\.(mp4|mov|webm)$/i.test(u);
 const mediaTag = (u, full, alt) => isVid(u) ? `<video src="${esc(safeUrl(u))}" ${full ? 'controls' : 'muted'} playsinline preload="metadata"></video>` : `<img src="${esc(safeUrl(u))}" alt="${esc(alt)}">`;
 const pic = p => p.media?.length ? mediaTag(p.media[0], false, p.title) : `<span class="blank ${p.kind}" aria-hidden="true">${KIND[p.kind]}</span>`;
-const by = p => byOwner(p) ? '' : person(p.author_id)?.name || 'Crew';
+const by = p => p.initials ? p.initials : byOwner(p) ? '' : person(p.author_id)?.name || 'Crew';
 const facts = p => { const r = [['Price', p.price], ['Worth it?', VERDICT[p.verdict]], [p.kind === 'restaurant' ? 'Where' : 'Brand', p.place], ['Cuisine', p.cuisine], ['Diet', [DIET[p.diet], p.healthy && 'Healthy'].filter(Boolean).join(', ')], ['Where to buy', p.stores], ['Recommend', p.recommend && "Yes, I'd send you here"], ['Heard from', p.status === 'want' && p.rec_by], ['From', by(p)]].filter(x => x[1]);
   return r.length ? `<dl>${r.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''; };
 const feature = p => `<article class="feature"><a class="pic" href="#/p/${p.id}" tabindex="-1" aria-hidden="true">${pic(p)}${p.media?.[0] === 'nuggets.webp' ? '<small>Drawing for now, real photo coming</small>' : ''}</a><div class="info"><h2><a href="#/p/${p.id}">${esc(p.title)}</a></h2>
@@ -86,23 +88,26 @@ const waiting = () => S.failed ? `<div class="nothing"><p>This didn't load</p><b
 /* ---------- pages ---------- */
 const mine = k => S.posts.filter(p => p.status === 'tried' && byOwner(p) && (!k || p.kind === k));
 const wants = () => S.posts.filter(p => p.status === 'want' && byOwner(p));
+const others = (k, st = 'tried') => S.posts.filter(p => p.status === st && !byOwner(p) && (!k || p.kind === k));
+const fromOthers = l => l.length ? `<section class="others"><h2>From other people</h2><div class="grid">${l.map(card).join('')}</div></section>` : '';
 const crew = () => S.posts.filter(p => !byOwner(p));
-const TABS = [['', 'All', () => mine()], ['restaurant', 'Restaurants', () => [...mine('restaurant'), ...wants().filter(p => p.kind === 'restaurant')]], ['snack', 'Snacks', () => mine('snack')], ['food', 'Food', () => mine('food')], ['recipe', 'Recipes', () => mine('recipe')], ['try', 'To try', wants], ['crew', 'Crew', crew], ['tips', 'Tips', () => S.tips]];
+const TABS = [['', 'All', () => [...mine(), ...others()]], ['restaurant', 'Restaurants', () => [...mine('restaurant'), ...others('restaurant'), ...wants().filter(p => p.kind === 'restaurant')]], ['snack', 'Snacks', () => [...mine('snack'), ...others('snack')]], ['food', 'Food', () => [...mine('food'), ...others('food')]], ['recipe', 'Recipes', () => [...mine('recipe'), ...others('recipe')]], ['try', 'To try', () => [...wants(), ...others('', 'want')]], ['crew', 'Crew', () => [...crew(), ...S.inbox]], ['tips', 'Tips', () => S.tips]];
 const show = l => { const q = S.q.trim().toLowerCase(), r = l.filter(p => (!S.healthy || p.healthy) && (!q || [p.title, p.place, p.cuisine, p.body, p.ingredients].join(' ').toLowerCase().includes(q)));
   return r.length ? feature(r[0]) + (r.length > 1 ? `<div class="grid">${r.slice(1).map(card).join('')}</div>` : '') : '<div class="nothing"><p>No matches</p><button class="btn" data-do="clear">Clear search</button></div>'; };
-const picks = k => () => { const l = mine(k); return waiting() || (l.length ? `${l.length > 5 ? `<div class="find"><input type="search" id="q" aria-label="Search" placeholder="Search" value="${esc(S.q)}"><label class="ck"><input type="checkbox" id="healthy" ${S.healthy ? 'checked' : ''}>Healthy only</label></div>` : ''}<div id="results">${show(l)}</div>` : nothing(owner() ? addBtn('Add one', k) : '')); };
+const picks = k => () => { const l = mine(k), o = fromOthers(others(k)); return waiting() || (l.length ? `${l.length > 5 ? `<div class="find"><input type="search" id="q" aria-label="Search" placeholder="Search" value="${esc(S.q)}"><label class="ck"><input type="checkbox" id="healthy" ${S.healthy ? 'checked' : ''}>Healthy only</label></div>` : ''}<div id="results">${show(l)}</div>` : o ? '' : nothing()) + o; };
 const wantList = w => `<ul class="list">${w.map(p => `<li><h3><a href="#/p/${p.id}">${esc(p.title)}</a></h3><p>${esc([p.kind !== 'restaurant' && KIND[p.kind], p.place, p.rec_by && 'Recommended by ' + p.rec_by].filter(Boolean).join(', '))}</p>${S.me?.id === p.author_id ? `<button class="btn" data-do="tried" data-id="${p.id}">I tried it</button>` : ''}</li>`).join('')}</ul>`;
 const pages = {
   '': picks(''), restaurant() {
-    const l = mine('restaurant'), row = (h, items, body, st) => `<section class="sec"><div><h2>${h}</h2>${owner() ? `<button class="lnk" data-do="add" data-kind="restaurant" data-status="${st}">Add one</button>` : ''}</div>${items.length ? body(items) : '<p class="none">Nothing here yet</p>'}</section>`;
+    const l = mine('restaurant'), row = (h, items, body, st) => `<section class="sec"><div><h2>${h}</h2>${owner() && st ? `<button class="lnk" data-do="add" data-kind="restaurant" data-status="${st}">Add one</button>` : ''}</div>${items.length ? body(items) : '<p class="none">Nothing here yet</p>'}</section>`;
     const cards = x => `<div class="grid">${x.map(card).join('')}</div>`;
-    return waiting() || row("Places I've been", l.filter(p => !p.recommend), cards, 'tried') + row("Places I'd recommend", l.filter(p => p.recommend), cards, 'rec') + row('On my list for next time', wants().filter(p => p.kind === 'restaurant'), wantList, 'want');
+    return waiting() || row("Places I've been", l.filter(p => !p.recommend), cards, 'tried') + row("Places I'd recommend", l.filter(p => p.recommend), cards, 'rec') + row('On my list for next time', wants().filter(p => p.kind === 'restaurant'), wantList, 'want') + (others('restaurant').length ? row('From other people', others('restaurant'), cards, '') : '');
   }, snack: picks('snack'), food: picks('food'), recipe: picks('recipe'),
-  try() { const w = wants(); return waiting() || (w.length ? wantList(w) : nothing(owner() ? addBtn('Add one', '', 'want') : '')); },
-  tips() { return waiting() || (S.tips.length ? `<ul class="tips">${S.tips.map(t => `<li><h3>${esc(t.title)}</h3><div><p class="txt">${esc(t.body)}</p>${t.phrase ? `<p class="phrase">${esc(t.phrase)}</p>` : ''}${owner() ? `<button class="lnk" data-do="edittip" data-id="${t.id}">Edit</button>` : ''}</div></li>`).join('')}</ul>` : '') + (owner() ? S.tips.length ? '<button class="btn" data-do="edittip">Add a tip</button>' : nothing('<button class="btn" data-do="edittip">Add a tip</button>') : S.tips.length ? '' : nothing()); },
+  try() { const w = wants(); return waiting() || (w.length ? wantList(w) : others('', 'want').length ? '' : nothing()) + fromOthers(others('', 'want')); },
+  tips() { return waiting() || (S.tips.length ? `<ul class="tips">${S.tips.map(t => `<li><h3>${esc(t.title)}</h3><div><p class="txt">${esc(t.body)}</p>${t.phrase ? `<p class="phrase">${esc(t.phrase)}</p>` : ''}${t.initials ? `<p class="by">From ${esc(t.initials)}</p>` : ''}${owner() ? `<button class="lnk" data-do="edittip" data-id="${t.id}">Edit</button>` : ''}</div></li>`).join('')}</ul>` : '') + (S.tips.length ? '' : nothing()); },
   crew() {
     const c = crew(), w = waiting(), ppl = S.people.filter(p => p.role === 'member'); if (w) return w;
-    return (c.length ? show(c) : nothing(owner() ? '<button class="btn" data-do="invite">Invite someone</button>' : S.me ? addBtn('Add one') : ''))
+    const box = S.inbox.length ? `<section class="inbox"><h2>Waiting for your OK</h2><ul class="list">${S.inbox.map(x => `<li><div class="sub">${x.url ? `<a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener"><img src="${esc(safeUrl(x.url))}" alt="Photo sent by ${esc(x.initials)}"></a>` : ''}<div><h3>${esc(x.title)}</h3><p class="txt">${esc(x.body)}</p></div></div><p>${x.kind === 'tip' ? 'Tip' : KIND[x.kind]}${x.status === 'want' ? ', to try' : ''}, from ${esc(x.initials)}</p><span><button class="btn" data-do="approve" data-id="${x.id}">Post it</button> <button class="lnk bad" data-do="reject" data-id="${x.id}">Delete</button></span></li>`).join('')}</ul></section>` : '';
+    return box + (c.length ? show(c) : box ? '' : nothing(owner() ? '<button class="btn" data-do="invite">Invite someone</button>' : ''))
       + (owner() && (c.length || S.invites.length || ppl.length) ? `<section class="people"><h2>People</h2><ul class="list">${S.invites.map(i => `<li><h3>${esc(i.label || 'Invite')}</h3><p>${new Date(i.expires_at) < new Date() ? 'Invite expired' : 'Invited, link good until ' + new Date(i.expires_at).toLocaleDateString()}</p><span><button class="lnk" data-do="copyinvite" data-id="${i.code}">Copy link</button> <button class="lnk bad" data-do="delinvite" data-id="${i.code}">Cancel</button></span></li>`).join('')}${ppl.map(p => `<li><h3>${esc(p.name)}</h3><p>Can post</p><button class="lnk bad" data-do="kick" data-id="${p.id}">Remove</button></li>`).join('')}</ul><button class="btn" data-do="invite">Invite someone</button></section>` : '');
   },
   p(id) {
@@ -112,8 +117,8 @@ const pages = {
     return `<div class="post">${feature(p)}
       ${p.media?.length > 1 ? `<div class="media">${p.media.slice(1).map(u => mediaTag(u, true, p.title)).join('')}</div>` : ''}${p.media?.length && isVid(p.media[0]) ? `<div class="media">${mediaTag(p.media[0], true, p.title)}</div>` : ''}
       <div class="cols">${p.order_tip ? `<div><h3>Ordering tip</h3><p class="txt">${esc(p.order_tip)}</p></div>` : ''}${p.ingredients ? `<div><h3>Ingredients</h3><p class="txt">${esc(p.ingredients)}</p></div>` : ''}${p.steps ? `<div><h3>How to make it</h3><p class="txt">${esc(p.steps)}</p></div>` : ''}</div>
-      <div class="acts"><button class="lnk" data-do="share" data-id="${id}">Copy link</button>${own ? `${p.status === 'want' ? `<button class="lnk" data-do="tried" data-id="${id}">I tried it</button>` : ''}<button class="lnk" data-do="caption" data-id="${id}">Copy Instagram caption</button><button class="lnk" data-do="edit" data-id="${id}">Edit</button>` : ''}${own || owner() ? `<button class="lnk bad" data-do="delpost" data-id="${id}">Delete</button>` : ''}</div>
-      ${byOwner(p) ? '' : `<section class="people"><h2>Comments</h2>${cs.map(c => `<div class="cm"><b>${esc(person(c.author_id)?.name || 'Crew')}</b><p class="txt">${esc(c.body)}</p>${owner() || c.author_id === S.me?.id ? `<button class="lnk bad" data-do="delcomment" data-id="${c.id}">Delete</button>` : ''}</div>`).join('')}
+      <div class="acts"><button class="lnk" data-do="share" data-id="${id}">Copy link</button>${own ? `${p.status === 'want' && !p.initials ? `<button class="lnk" data-do="tried" data-id="${id}">I tried it</button>` : ''}${p.initials ? '' : `<button class="lnk" data-do="caption" data-id="${id}">Copy Instagram caption</button>`}<button class="lnk" data-do="edit" data-id="${id}">Edit</button>` : ''}${own || owner() ? `<button class="lnk bad" data-do="delpost" data-id="${id}">Delete</button>` : ''}</div>
+      ${byOwner(p) || p.initials ? '' : `<section class="people"><h2>Comments</h2>${cs.map(c => `<div class="cm"><b>${esc(person(c.author_id)?.name || 'Crew')}</b><p class="txt">${esc(c.body)}</p>${owner() || c.author_id === S.me?.id ? `<button class="lnk bad" data-do="delcomment" data-id="${c.id}">Delete</button>` : ''}</div>`).join('')}
       ${S.me ? `<form data-form="comment" data-id="${id}"><label>Add a comment<textarea name="body" maxlength="1000" required></textarea></label><p class="err"></p><div><button class="btn">Post comment</button></div></form>` : cs.length ? '' : '<p>No comments yet</p>'}</section>`}</div>`;
   },
   join(code) {
@@ -128,7 +133,7 @@ function render() {
   const [pg, arg] = route(), p = pg === 'p' && S.posts.find(x => x.id === arg), tab = TABS.find(t => t[0] === pg);
   document.body.classList.toggle('inner', !tab);
   $('#tabs').innerHTML = TABS.map(([k, l, n]) => { const c = n().length; return `<a href="#/${k}" ${tab && k === pg ? 'aria-current="page"' : ''} class="${c ? '' : 'zero'}">${l}${c && k ? `<sup>${c}</sup>` : ''}</a>`; }).join('');
-  $('#me').innerHTML = S.me ? '<button class="btn" data-do="add">Add</button>' : '';
+  $('#me').innerHTML = S.loaded ? '<button class="btn plus" data-do="add" aria-label="Add a post" title="Add a post"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M10 2v16M2 10h16" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button>' : '';
   $('#account').innerHTML = !live ? 'Preview. What you add stays in this browser.' : S.me ? `${esc(S.me.name)} <button class="lnk" data-do="signout">Sign out</button>` : '<button class="lnk" data-do="signin">Sign in</button>';
   $('#main').innerHTML = pages[pg](arg);
   document.title = (p ? p.title + ' | ' : tab?.[0] ? tab[1] + ' | ' : '') + 'WeGrubbinWeHungryyy';
@@ -145,7 +150,7 @@ function fit() {
 addEventListener('resize', fit); document.fonts?.ready.then(fit); document.fonts?.addEventListener?.('loadingdone', fit);
 let tt; const toast = m => { $('#toast').textContent = m; clearTimeout(tt); tt = setTimeout(() => $('#toast').textContent = '', 3500); };
 const copy = async (t, m) => { try { await navigator.clipboard.writeText(t); toast(m); } catch { open(`<div class="in"><h2>Copy this</h2><textarea readonly style="margin:14px 0">${esc(t)}</textarea><button class="btn" data-do="close">Done</button></div>`); $('#dlg textarea').select(); } };
-const say = e => /invite_invalid|Database error saving/i.test(e?.message) ? 'That invite was already used or has expired. Ask for a new one.' : /Invalid login/i.test(e?.message) ? "That email and password don't match." : /fetch|network|offline/i.test(e?.message) ? "Couldn't reach the site. Check your connection and try again." : e?.message || 'That didn\'t save. Try again.';
+const say = e => /row-level security/i.test(e?.message) ? 'Too many posts are waiting right now. Try again later.' : /invite_invalid|Database error saving/i.test(e?.message) ? 'That invite was already used or has expired. Ask for a new one.' : /Invalid login/i.test(e?.message) ? "That email and password don't match." : /fetch|network|offline/i.test(e?.message) ? "Couldn't reach the site. Check your connection and try again." : e?.message || 'That didn\'t save. Try again.';
 
 /* ---------- forms ---------- */
 const dlg = $('#dlg');
@@ -176,6 +181,19 @@ function postForm(p, id) {
     <p class="err"></p><div class="acts" style="margin:0"><button class="btn">Save</button><button type="button" class="lnk" data-do="close">Cancel</button></div></form>`);
   thumbs(); syncForm();
 }
+const clearInbox = async x => { if (x.photo) await sb.storage.from('inbox').remove([x.photo]); await db.del('submissions', x.id); };
+function guestForm() {
+  const pg = route()[0], k = pg === 'tips' ? 'tip' : pg === 'try' ? 'want' : KIND[pg] ? pg : 'restaurant'; media = [];
+  open(`<form data-form="guest"><h2>Post something good</h2>
+    <label>What is it<select name="kind">${Object.entries({...KIND, want:'Something to try', tip:'Tip'}).map(([v, l]) => `<option value="${v}" ${v === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label>Name of it<input name="title" required maxlength="80"></label>
+    <label>Your words<textarea name="body" required maxlength="1000" placeholder="What makes it good"></textarea></label>
+    <label data-photo>Photo <small>Optional. Only one you took yourself.</small><input type="file" name="photo" accept="image/*"></label>
+    <label>Sign it with your initials <small>2 to 4 letters, shown on your post</small><input name="initials" required minlength="2" maxlength="4" pattern="[A-Za-z]{2,4}" title="2 to 4 letters" autocomplete="off" autocapitalize="characters" class="ini"></label>
+    <p class="err"></p><div class="acts"><button class="btn">Send it</button><button type="button" class="lnk" data-do="close">Cancel</button></div><small>It shows up once the owner OKs it.</small></form>`);
+  syncGuest();
+}
+const syncGuest = () => { const f = $('form[data-form=guest]', dlg); if (f) $('[data-photo]', f).hidden = f.kind.value === 'tip'; };
 function syncForm() {
   const f = $('form[data-form=post]', dlg); if (!f) return;
   f.querySelectorAll('[data-for],[data-when]').forEach(e => e.hidden = !!(e.dataset.for && !e.dataset.for.split(' ').includes(f.kind.value)) || !!(e.dataset.when && e.dataset.when !== f.status.value));
@@ -194,8 +212,17 @@ const sure = (q, act, id, b) => open(`<div class="in"><h2>${q}</h2><p style="mar
 
 const acts = {
   clear: () => { S.q = ''; S.healthy = false; render(); },
+  approve: async (id, d) => {
+    const x = S.inbox.find(i => i.id === id), b = document.querySelector(`[data-do=approve][data-id="${id}"]`); b.disabled = true; let media = [];
+    try {
+      if (x.kind === 'tip') ok(await sb.from('tips').insert({title:x.title, body:x.body, initials:x.initials}).select().single());
+      else { if (x.photo) media = [await db.upload(new File([ok(await sb.storage.from('inbox').download(x.photo))], x.photo, {type:'image/jpeg'}))];
+        ok(await sb.from('posts').insert({kind:x.kind, status:x.status, title:x.title, body:x.body, initials:x.initials, media}).select().single()); }
+    } catch (e) { b.disabled = false; throw e; }
+    await clearInbox(x); render(); toast('Posted'); },
+  reject: async (id, d) => { if (!d.yes) return sure('Delete this without posting it?', 'reject', id, 'Delete'); await clearInbox(S.inbox.find(i => i.id === id)); dlg.close(); render(); toast('Deleted'); },
   retry: () => boot(), close: () => dlg.close(),
-  add: (_, d) => postForm({recommend:d.status === 'rec', kind:d.kind || (KIND[route()[0]] ? route()[0] : 'restaurant'), status:(d.status === 'rec' ? 'tried' : d.status) || (route()[0] === 'try' ? 'want' : 'tried')}),
+  add: (_, d) => !S.me ? guestForm() : route()[0] === 'tips' && owner() && !d.kind ? tipForm() : postForm({recommend:d.status === 'rec', kind:d.kind || (KIND[route()[0]] ? route()[0] : 'restaurant'), status:(d.status === 'rec' ? 'tried' : d.status) || (route()[0] === 'try' ? 'want' : 'tried')}),
   edit: id => postForm(S.posts.find(p => p.id === id), id),
   tried: id => postForm({...S.posts.find(p => p.id === id), status:'tried', recommend:false}, id),
   unmedia: i => { media.splice(+i, 1); thumbs(); },
@@ -215,6 +242,14 @@ const acts = {
   signout: async () => { await sb.auth.signOut(); await db.load(); render(); toast('Signed out'); }
 };
 const forms = {
+  async guest(f) {
+    if (!sb) throw new Error('offline');
+    const v = f.kind.value, file = v !== 'tip' && f.photo.files[0]; let photo = null;
+    if (file) { if (!file.type.startsWith('image/')) throw new Error('Pick a photo, not a video or file.');
+      photo = crypto.randomUUID() + '.jpg'; ok(await sb.storage.from('inbox').upload(photo, await shrink(file), {contentType:'image/jpeg'})); }
+    ok(await sb.from('submissions').insert({kind:v === 'want' ? 'food' : v, status:v === 'want' ? 'want' : 'tried', title:f.title.value.trim(), body:f.body.value.trim(), initials:f.initials.value.toUpperCase(), photo}));
+    open('<div class="in"><h2>Got it, thanks!</h2><p style="margin:10px 0 18px">Your post goes up once the owner OKs it.</p><button class="btn" data-do="close">Done</button></div>');
+  },
   async post(f, id) {
     const d = new FormData(f), g = n => (d.get(n) || '').trim() || null, kind = d.get('kind'), urls = [];
     for (const m of media) { if (m.file) { m.url = await db.upload(m.file); delete m.file; } urls.push(m.url); }
@@ -249,7 +284,7 @@ document.addEventListener('submit', async e => {
 });
 document.addEventListener('change', e => {
   if (e.target.name === 'files') { for (const file of e.target.files) if (media.length < 10) media.push({file, url:URL.createObjectURL(file)}); e.target.value = ''; thumbs(); }
-  else if (e.target.closest('form[data-form=post]')) syncForm();
+  else if (e.target.closest('form[data-form=post]')) syncForm(); else syncGuest();
 });
 document.addEventListener('input', e => { if (e.target.id === 'q') S.q = e.target.value; else if (e.target.id === 'healthy') S.healthy = e.target.checked; else return; $('#results').innerHTML = show(mine(route()[0])); });
 addEventListener('hashchange', render);

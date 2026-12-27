@@ -81,3 +81,8 @@ footer{padding-top:0}
 .sec .grid{margin:0;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:26px 18px}.sec .card .pic{aspect-ratio:1;margin-bottom:10px}.sec .card .blank{font-size:1.4rem}
 .sec .list li{padding:10px 0;min-height:0}.sec .list li:first-child{border:0;padding-top:0}.sec .list h3{font-size:1.15rem}.sec .list .btn{min-height:38px;padding:0 16px;font-size:.92rem}
 @media(max-width:699px){.sec{grid-template-columns:minmax(0,1fr);padding:18px 0 26px}.sec .grid{grid-template-columns:repeat(2,minmax(0,1fr))}.sec>div:first-child{display:flex;justify-content:space-between;align-items:baseline}}
+.plus{width:46px;padding:0;justify-content:center;flex:none}
+.others{margin-top:56px}.others h2,.inbox h2{font-size:1.5rem;letter-spacing:-.025em;margin-bottom:16px}.others .grid{margin:0;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:26px 18px}.others .card .pic{aspect-ratio:1;margin-bottom:10px}.others .card .blank{font-size:1.4rem}
+.inbox{margin-bottom:48px}.inbox .list h3{font-size:1.15rem}.inbox li .txt{color:#000}.sub{display:flex;gap:16px}.sub img{width:92px;height:92px;object-fit:cover;border-radius:10px;max-width:none}.inbox .lnk{margin-left:14px}
+.by{color:var(--mute);margin-top:6px}.ini{text-transform:uppercase;max-width:130px;font-weight:700;letter-spacing:.08em}
+@media(max-width:699px){.others .grid{grid-template-columns:repeat(2,minmax(0,1fr))}.inbox .list li{grid-template-columns:minmax(0,1fr)}.inbox .list li p{grid-row:auto}}
